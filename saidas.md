@@ -121,3 +121,80 @@ documentos=12 chunks=46 arquivos_trusted=13
 idempotencia ok: 13 arquivos em trusted, nada duplicado
 quarentena ok: ['refined/quarentena/DOC-FALSO.md.json']
 ```
+
+## Parte 2: catálogo e consultas
+
+Tabelas gravadas na zona trusted em formato Parquet e registradas no Glue Data Catalog (banco `desafio1_db`) por um crawler.
+
+Crawler: `desafio1-crawler`, sob demanda, executado uma vez. Fontes: `s3://desafio1-pedro-018687644390/trusted/documentos/` e `s3://desafio1-pedro-018687644390/trusted/chunks/`. Role: `AWSGlueServiceRole-desafio1`.
+
+Tabela `documentos` (a partir de `metadados.csv`, 12 linhas, mesmas 7 colunas):
+
+| Coluna | Tipo |
+|---|---|
+| doc_id | string |
+| titulo | string |
+| area_responsavel | string |
+| vigencia_inicio | string |
+| versao | string |
+| status | string |
+| arquivo | string |
+
+Tabela `chunks` (uma linha por seção, 46 linhas), particionada por `status`:
+
+| Coluna | Tipo |
+|---|---|
+| doc_id | string |
+| secao | string |
+| texto | string |
+| status (partição 0) | string |
+
+Local dos resultados do Athena: `s3://desafio1-pedro-018687644390/athena-results/`.
+
+### Consultas
+
+Consulta 1 (`sql/01_documentos.sql`):
+
+```sql
+SELECT doc_id, titulo, area_responsavel, versao, status
+FROM documentos
+ORDER BY doc_id;
+```
+
+Resultado: 12 linhas (um registro por documento). Dados varridos: 0,96 KB.
+
+Consulta 2, com junção das duas tabelas (`sql/02_join_secoes_por_documento.sql`):
+
+```sql
+SELECT d.doc_id, d.titulo, d.status, COUNT(*) AS secoes
+FROM documentos d
+JOIN chunks c ON c.doc_id = d.doc_id
+GROUP BY d.doc_id, d.titulo, d.status
+ORDER BY d.doc_id;
+```
+
+Resultado: 12 linhas (um registro por documento, com a contagem de seções). Dados varridos: 1,60 KB.
+
+Consulta 3, sem e com filtro de partição (`sql/03a_...sql` e `sql/03b_...sql`):
+
+```sql
+-- sem filtro de partição
+SELECT doc_id, secao, texto
+FROM chunks
+WHERE texto LIKE '%dias%';
+
+-- com filtro de partição
+SELECT doc_id, secao, texto
+FROM chunks
+WHERE texto LIKE '%dias%'
+  AND status = 'vigente';
+```
+
+| Execução | Linhas | Dados varridos |
+|---|---|---|
+| Sem filtro de partição | 19 | 11,45 KB |
+| Com `status = 'vigente'` | 18 | 10,65 KB |
+
+### Justificativa da coluna de partição
+
+O assistente só responde com documentos vigentes, e o POL-004 (revogado) fica fora do ranqueamento. Por isso, quase toda consulta sobre `chunks` precisa filtrar por `status`. Particionar por essa coluna faz o Athena ler só a pasta `status=vigente` e ignorar a `status=revogada`. A consulta sem filtro também devolve linhas do documento revogado, o que a consulta com filtro evita. Medido no Athena: a consulta com filtro varreu 10,65 KB contra 11,45 KB da consulta sem filtro, ou seja, 0,80 KB a menos (cerca de 7%), e devolveu 18 linhas em vez de 19. A linha que sai é a do documento revogado. Como o corpus é pequeno, a diferença absoluta é pequena e a cobrança mínima do Athena é de 10 MB por consulta, mas o padrão se mantém se o volume crescer.
