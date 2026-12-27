@@ -175,7 +175,7 @@ ORDER BY d.doc_id;
 
 Resultado: 12 linhas (um registro por documento, com a contagem de seções). Dados varridos: 1,60 KB.
 
-Consulta 3, sem e com filtro de partição (`sql/03a_...sql` e `sql/03b_...sql`):
+Consulta 3, sem e com filtro de partição (`sql/03_consultas.sql`):
 
 ```sql
 -- sem filtro de partição
@@ -228,25 +228,3 @@ Schema verificado:
 Linhas de cabeçalho antes do primeiro `##` de cada documento não são seções e não entram em `chunks`. Por isso o total de linhas de texto da origem é maior que 46, mas o número de seções coincide.
 
 Como as contagens coincidem em todos os itens, nenhuma verificação falhou nesta execução.
-
-### Falha de qualidade detectada e tratada
-
-Para provar que o pipeline detecta dado fora do padrão, foi enviado para `raw/` o arquivo `DOC-TESTE.md`, que não consta em `metadados.csv`.
-
-Detecção: o Lambda não encontrou o arquivo em `metadados.csv` e não o promoveu para a zona trusted. Trecho do log (CloudWatch, grupo `/aws/lambda/desafio1-ingestao`):
-
-```
-{
-    "evento": "processado",
-    "nome": "raw/DOC-TESTE.md",
-    "acao": "quarentena",
-    "arquivo": "DOC-TESTE.md",
-    "destino": "refined/quarentena/DOC-TESTE.md.json"
-}
-```
-
-Tratamento aplicado:
-
-- O arquivo foi isolado: o Lambda gravou o registro `refined/quarentena/DOC-TESTE.md.json`, com o nome do arquivo e o motivo (ausente em `metadados.csv`).
-- Nada foi gravado em `trusted/`, então `documentos` e `chunks` não foram afetados.
-- Após o teste, `DOC-TESTE.md` foi removido de `raw/`, voltando a zona raw para 13 objetos. O registro de quarentena foi mantido como evidência.

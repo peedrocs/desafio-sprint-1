@@ -1,10 +1,6 @@
 """Lambda de ingestao por evento: raw -> trusted.
 
-Gatilho: S3 ObjectCreated no prefixo raw/.
-- raw/metadados.csv        -> trusted/documentos/documentos.parquet
-- raw/<arquivo>.md         -> trusted/chunks/status=<status>/<doc_id>.parquet
-Idempotencia: a chave de saida e deterministica, entao reenviar o mesmo
-arquivo sobrescreve o resultado em vez de duplicar.
+Gatilho: S3 ObjectCreated no prefixo raw/
 """
 import io
 import json
@@ -33,7 +29,6 @@ def ler_metadados(s3, bucket):
 
 
 def separar_secoes(texto):
-    """Uma secao por titulo '## '. O cabecalho antes do primeiro '##' nao conta."""
     secoes, titulo, linhas = [], None, []
     for linha in texto.splitlines():
         if linha.startswith("## "):
