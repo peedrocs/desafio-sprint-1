@@ -198,3 +198,55 @@ WHERE texto LIKE '%dias%'
 ### Justificativa da coluna de partição
 
 O assistente só responde com documentos vigentes, e o POL-004 (revogado) fica fora do ranqueamento. Por isso, quase toda consulta sobre `chunks` precisa filtrar por `status`. Particionar por essa coluna faz o Athena ler só a pasta `status=vigente` e ignorar a `status=revogada`. A consulta sem filtro também devolve linhas do documento revogado, o que a consulta com filtro evita. Medido no Athena: a consulta com filtro varreu 10,65 KB contra 11,45 KB da consulta sem filtro, ou seja, 0,80 KB a menos (cerca de 7%), e devolveu 18 linhas em vez de 19. A linha que sai é a do documento revogado. Como o corpus é pequeno, a diferença absoluta é pequena e a cobrança mínima do Athena é de 10 MB por consulta, mas o padrão se mantém se o volume crescer.
+
+## Parte 3: qualidade e reconciliação
+
+Quatro verificações sobre a zona trusted, executadas no Athena (banco `desafio1_db`). Consultas em `sql/04_qualidade_contagem.sql`, `sql/05_qualidade_nulos.sql` e `sql/06_qualidade_duplicidade.sql`.
+
+| Verificação | Consulta ou método | Esperado | Resultado |
+|---|---|---|---|
+| 1. Contagem de registros | `04_qualidade_contagem.sql` | documentos = 12 e chunks = 46 | Aprovada: 12 e 46 |
+| 2. Valores nulos | `05_qualidade_nulos.sql` (doc_id, secao, texto e status) | todas as contagens = 0 | Aprovada: nenhum nulo ou texto vazio |
+| 3. Duplicidade | `06_qualidade_duplicidade.sql` (grupo doc_id + secao) | nenhuma linha | Aprovada: nenhuma linha devolvida |
+| 4. Schema | colunas e tipos no Glue Data Catalog | colunas conforme o enunciado | Aprovada: ver abaixo |
+
+Schema verificado:
+
+- `documentos`: doc_id, titulo, area_responsavel, vigencia_inicio, versao, status e arquivo, todas `string` (as 7 colunas de `metadados.csv`).
+- `chunks`: doc_id, secao e texto (`string`), mais a partição `status` (`string`). A coluna `status` não fica dentro dos arquivos Parquet, e sim no nome da pasta.
+
+### Reconciliação raw x trusted
+
+| Item | raw | trusted | Diferença | Explicação |
+|---|---|---|---|---|
+| Objetos | 13 (12 `.md` + `metadados.csv`) | 13 (1 `documentos.parquet` + 12 de `chunks`) | 0 | Cada `.md` vira um Parquet de chunks e `metadados.csv` vira `documentos.parquet`. São arquivos diferentes, com a mesma contagem |
+| Documentos | 12 | 12 | 0 | Uma linha por documento em `documentos`; `chunks` tem 12 arquivos, um por documento |
+| Seções | 46 | 46 | 0 | Cada título `##` do corpus virou uma linha em `chunks` |
+| Documento revogado (POL-004) | 1 documento, 3 seções | mantido em `status=revogada` | 0 | O documento não é removido da trusted: só é excluído do ranqueamento do assistente |
+| Partições de `chunks` | — | `status=vigente` (11 arquivos) e `status=revogada` (1 arquivo) | — | 11 + 1 = 12 arquivos |
+
+Linhas de cabeçalho antes do primeiro `##` de cada documento não são seções e não entram em `chunks`. Por isso o total de linhas de texto da origem é maior que 46, mas o número de seções coincide.
+
+Como as contagens coincidem em todos os itens, nenhuma verificação falhou nesta execução.
+
+### Falha de qualidade detectada e tratada
+
+Para provar que o pipeline detecta dado fora do padrão, foi enviado para `raw/` o arquivo `DOC-TESTE.md`, que não consta em `metadados.csv`.
+
+Detecção: o Lambda não encontrou o arquivo em `metadados.csv` e não o promoveu para a zona trusted. Trecho do log (CloudWatch, grupo `/aws/lambda/desafio1-ingestao`):
+
+```
+{
+    "evento": "processado",
+    "nome": "raw/DOC-TESTE.md",
+    "acao": "quarentena",
+    "arquivo": "DOC-TESTE.md",
+    "destino": "refined/quarentena/DOC-TESTE.md.json"
+}
+```
+
+Tratamento aplicado:
+
+- O arquivo foi isolado: o Lambda gravou o registro `refined/quarentena/DOC-TESTE.md.json`, com o nome do arquivo e o motivo (ausente em `metadados.csv`).
+- Nada foi gravado em `trusted/`, então `documentos` e `chunks` não foram afetados.
+- Após o teste, `DOC-TESTE.md` foi removido de `raw/`, voltando a zona raw para 13 objetos. O registro de quarentena foi mantido como evidência.
