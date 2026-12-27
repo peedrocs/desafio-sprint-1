@@ -114,14 +114,6 @@ Reprocessamento: o arquivo `POL-002_ferias.md` foi enviado uma segunda vez para 
 
 O reenvio sobrescreveu `trusted/chunks/status=vigente/POL-002.parquet` e não criou arquivo novo, porque o nome de saída é fixo por documento. O resultado não foi duplicado.
 
-Teste local complementar (`src/teste_local.py`, com S3 simulado em memória):
-
-```
-documentos=12 chunks=46 arquivos_trusted=13
-idempotencia ok: 13 arquivos em trusted, nada duplicado
-quarentena ok: ['refined/quarentena/DOC-FALSO.md.json']
-```
-
 ## Parte 2: catálogo e consultas
 
 Tabelas gravadas na zona trusted em formato Parquet e registradas no Glue Data Catalog (banco `desafio1_db`) por um crawler.
@@ -228,3 +220,303 @@ Schema verificado:
 Linhas de cabeçalho antes do primeiro `##` de cada documento não são seções e não entram em `chunks`. Por isso o total de linhas de texto da origem é maior que 46, mas o número de seções coincide.
 
 Como as contagens coincidem em todos os itens, nenhuma verificação falhou nesta execução.
+
+### Falha de qualidade detectada e tratada
+
+Para provar que o pipeline detecta dado fora do padrão, foi enviado para `raw/` o arquivo `DOC-TESTE.md`, que não consta em `metadados.csv`.
+
+Detecção: o Lambda não encontrou o arquivo em `metadados.csv` e não o promoveu para a zona trusted. Trecho do log (CloudWatch, grupo `/aws/lambda/desafio1-ingestao`):
+
+```
+{
+    "evento": "processado",
+    "nome": "raw/DOC-TESTE.md",
+    "acao": "quarentena",
+    "arquivo": "DOC-TESTE.md",
+    "destino": "refined/quarentena/DOC-TESTE.md.json"
+}
+```
+
+Tratamento aplicado:
+
+- O arquivo foi isolado: o Lambda gravou o registro `refined/quarentena/DOC-TESTE.md.json`, com o nome do arquivo e o motivo (ausente em `metadados.csv`).
+- Nada foi gravado em `trusted/`, então `documentos` e `chunks` não foram afetados.
+- Após o teste, `DOC-TESTE.md` foi removido de `raw/`, voltando a zona raw para 13 objetos. O registro de quarentena foi mantido como evidência.
+
+## Parte 4: assistente no Bedrock
+
+Código em `src/assistente/`. O assistente do Bootcamp foi mantido (`p1_chunking.py`, `p2_indexacao.py` e `p3_recuperacao.py` sem alteração, inclusive a função `buscar()`), com duas mudanças:
+
+- `p0_leitura.py`: lê `metadados.csv` e os 12 documentos de `s3://desafio1-pedro-018687644390/raw/`, e não mais do computador.
+- `p4_resposta.py`: `responder()` gera a resposta com o modelo `qwen.qwen3-next-80b-a3b` (Amazon Bedrock, região us-east-1, API Converse, temperatura 0), usando só o trecho recuperado. Com `modo="extrativa"`, reproduz a versão do Bootcamp.
+
+Regras mantidas: o POL-004 (revogado) fica fora do ranqueamento, o threshold continua 0,28 (abaixo dele o modelo não é chamado e o STATUS é `nao_encontrado`) e a saída tem os cinco campos PERGUNTA, RESPOSTA, FONTE, SCORE e STATUS. FONTE e SCORE vêm de `buscar()`, e não do texto gerado. Se o modelo responder `NAO_ENCONTRADO`, o STATUS também vira `nao_encontrado`.
+
+Execução: `python src/assistente/comparar_versoes.py perguntas_gabarito.csv`. Verificação impressa no início da execução: Hit@1 = 9 de 9; P10 = 0.21; menor score com resposta = 0.36; threshold = 0.28.
+
+Preços usados no custo: US$ 0,15 por 1 milhão de tokens de entrada e US$ 1,20 por 1 milhão de tokens de saída (valores de um catálogo de terceiros, a confirmar na página de preços do Bedrock).
+
+### Saída das 10 perguntas nas duas versões
+
+### P01
+
+Versão extrativa:
+
+```
+PERGUNTA: Com quantos dias de antecedência devo solicitar minhas férias?
+RESPOSTA: A solicitação é feita no portal de Pessoas e Cultura com antecedência mínima de 30 dias em relação ao início das férias. O gestor direto aprova ou recusa em até 5 dias úteis.
+FONTE: POL-002 | Política de Férias | Seção: Como solicitar
+SCORE: 0.42
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Com quantos dias de antecedência devo solicitar minhas férias?
+RESPOSTA: Você deve solicitar suas férias com antecedência mínima de 30 dias em relação ao início delas.
+FONTE: POL-002 | Política de Férias | Seção: Como solicitar
+SCORE: 0.42
+STATUS: encontrado
+```
+
+### P02
+
+Versão extrativa:
+
+```
+PERGUNTA: Quantos dias por semana posso trabalhar de forma remota?
+RESPOSTA: O colaborador pode trabalhar de forma remota em até 3 dias por semana. Os dias presenciais obrigatórios são terça-feira e quinta-feira.
+FONTE: POL-005 | Política de Trabalho Híbrido (versão 2) | Seção: Regra de trabalho remoto
+SCORE: 0.54
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Quantos dias por semana posso trabalhar de forma remota?
+RESPOSTA: Você pode trabalhar de forma remota em até 3 dias por semana.
+FONTE: POL-005 | Política de Trabalho Híbrido (versão 2) | Seção: Regra de trabalho remoto
+SCORE: 0.54
+STATUS: encontrado
+```
+
+### P03
+
+Versão extrativa:
+
+```
+PERGUNTA: Qual é o valor do vale-refeição por dia?
+RESPOSTA: O valor do vale-refeição é de 40 reais por dia útil trabalhado. O crédito é feito no primeiro dia útil de cada mês.
+FONTE: POL-003 | Política de Benefícios | Seção: Vale-refeição
+SCORE: 0.54
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Qual é o valor do vale-refeição por dia?
+RESPOSTA: O valor do vale-refeição é de 40 reais por dia útil trabalhado.
+FONTE: POL-003 | Política de Benefícios | Seção: Vale-refeição
+SCORE: 0.54
+STATUS: encontrado
+```
+
+### P04
+
+Versão extrativa:
+
+```
+PERGUNTA: Qual é o prazo para enviar uma nota fiscal de reembolso?
+RESPOSTA: A nota fiscal deve ser enviada no portal Financeiro em até 15 dias corridos após a data da despesa. Notas enviadas fora do prazo não são reembolsadas.
+FONTE: POL-006 | Política de Reembolso de Despesas | Seção: Prazo para envio
+SCORE: 0.39
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Qual é o prazo para enviar uma nota fiscal de reembolso?
+RESPOSTA: O prazo para enviar a nota fiscal de reembolso é de até 15 dias corridos após a data da despesa.
+FONTE: POL-006 | Política de Reembolso de Despesas | Seção: Prazo para envio
+SCORE: 0.39
+STATUS: encontrado
+```
+
+### P05
+
+Versão extrativa:
+
+```
+PERGUNTA: Qual é o tamanho mínimo da senha corporativa?
+RESPOSTA: As senhas devem ter no mínimo 12 caracteres, com letras, números e símbolos. A troca de senha é obrigatória a cada 180 dias.
+FONTE: POL-009 | Política de Segurança da Informação | Seção: Senhas
+SCORE: 0.38
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Qual é o tamanho mínimo da senha corporativa?
+RESPOSTA: O tamanho mínimo da senha corporativa é de 12 caracteres.
+FONTE: POL-009 | Política de Segurança da Informação | Seção: Senhas
+SCORE: 0.38
+STATUS: encontrado
+```
+
+### P06
+
+Versão extrativa:
+
+```
+PERGUNTA: Em quais meses acontece a avaliação de desempenho?
+RESPOSTA: A avaliação de desempenho ocorre duas vezes por ano, nos meses de junho e dezembro.
+FONTE: POL-007 | Política de Avaliação de Desempenho | Seção: Ciclo
+SCORE: 0.54
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Em quais meses acontece a avaliação de desempenho?
+RESPOSTA: A avaliação de desempenho ocorre nos meses de junho e dezembro.
+FONTE: POL-007 | Política de Avaliação de Desempenho | Seção: Ciclo
+SCORE: 0.54
+STATUS: encontrado
+```
+
+### P07
+
+Versão extrativa:
+
+```
+PERGUNTA: Em quantos dias devo devolver o notebook após o desligamento?
+RESPOSTA: O colaborador deve devolver notebook, monitor, cadeira e crachá em até 5 dias úteis após o último dia de trabalho. A devolução é agendada com o time de TI.
+FONTE: POL-008 | Política de Desligamento | Seção: Devolução de equipamentos
+SCORE: 0.38
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Em quantos dias devo devolver o notebook após o desligamento?
+RESPOSTA: Você deve devolver o notebook em até 5 dias úteis após o último dia de trabalho.
+FONTE: POL-008 | Política de Desligamento | Seção: Devolução de equipamentos
+SCORE: 0.38
+STATUS: encontrado
+```
+
+### P08
+
+Versão extrativa:
+
+```
+PERGUNTA: Posso colocar dados de clientes em uma ferramenta de inteligência artificial externa?
+RESPOSTA: É proibido inserir dados de clientes, dados pessoais ou código-fonte proprietário em ferramentas de inteligência artificial externas sem aprovação prévia da área de Segurança da Informação. O pedido de aprovação é feito por chamado no portal de TI.
+FONTE: POL-009 | Política de Segurança da Informação | Seção: Uso de ferramentas de inteligência artificial externas
+SCORE: 0.49
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Posso colocar dados de clientes em uma ferramenta de inteligência artificial externa?
+RESPOSTA: Não, é proibido inserir dados de clientes em ferramentas de inteligência artificial externas sem aprovação prévia da área de Segurança da Informação.
+FONTE: POL-009 | Política de Segurança da Informação | Seção: Uso de ferramentas de inteligência artificial externas
+SCORE: 0.49
+STATUS: encontrado
+```
+
+### P09
+
+Versão extrativa:
+
+```
+PERGUNTA: Qual é o orçamento anual de treinamento por colaborador?
+RESPOSTA: Cada colaborador tem um orçamento anual de 2000 reais para treinamentos. O saldo não utilizado não é transferido para o ano seguinte.
+FONTE: POL-010 | Política de Treinamento e Desenvolvimento | Seção: Orçamento
+SCORE: 0.36
+STATUS: encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Qual é o orçamento anual de treinamento por colaborador?
+RESPOSTA: O orçamento anual de treinamento por colaborador é de 2000 reais.
+FONTE: POL-010 | Política de Treinamento e Desenvolvimento | Seção: Orçamento
+SCORE: 0.36
+STATUS: encontrado
+```
+
+### P10
+
+Versão extrativa:
+
+```
+PERGUNTA: Qual é a política de estacionamento da empresa?
+RESPOSTA: Não encontrei essa informação nas políticas vigentes. Procure a área de Pessoas e Cultura.
+FONTE: nenhuma
+SCORE: 0.21
+STATUS: nao_encontrado
+```
+
+Versão gerada:
+
+```
+PERGUNTA: Qual é a política de estacionamento da empresa?
+RESPOSTA: Não encontrei essa informação nas políticas vigentes. Procure a área de Pessoas e Cultura.
+FONTE: nenhuma
+SCORE: 0.21
+STATUS: nao_encontrado
+```
+
+### Tabela comparativa
+
+| Pergunta | Doc esperado | STATUS extrativa | STATUS gerada | Fonte | Score | Tokens ent/saída | Latência extrativa (ms) | Latência gerada (ms) | Custo gerada (US$) | Fidelidade (automática) | Fidelidade (revisão manual) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| P01 | POL-002 | encontrado | encontrado | POL-002 | 0.42 | 192/27 | 8 | 2477 | 0.000061 | revisar | fiel |
+| P02 | POL-005 | encontrado | encontrado | POL-005 | 0.54 | 181/17 | 8 | 638 | 0.000048 | sim | fiel |
+| P03 | POL-003 | encontrado | encontrado | POL-003 | 0.54 | 167/22 | 8 | 1014 | 0.000051 | sim | fiel |
+| P04 | POL-006 | encontrado | encontrado | POL-006 | 0.39 | 185/31 | 9 | 858 | 0.000065 | sim | fiel |
+| P05 | POL-009 | encontrado | encontrado | POL-009 | 0.38 | 170/15 | 9 | 660 | 0.000044 | revisar | fiel |
+| P06 | POL-007 | encontrado | encontrado | POL-007 | 0.54 | 159/19 | 8 | 777 | 0.000047 | sim | fiel |
+| P07 | POL-008 | encontrado | encontrado | POL-008 | 0.38 | 183/22 | 6 | 1085 | 0.000054 | sim | fiel |
+| P08 | POL-009 | encontrado | encontrado | POL-009 | 0.49 | 210/37 | 13 | 1281 | 0.000076 | sim | fiel, com ressalva |
+| P09 | POL-010 | encontrado | encontrado | POL-010 | 0.36 | 177/24 | 8 | 913 | 0.000055 | sim | fiel |
+| P10 | nao_encontrado | nao_encontrado | nao_encontrado | nenhuma | 0.21 | 0/0 | 11 | 8 | 0.000000 | n/a | n/a |
+
+A latência da versão gerada inclui a busca mais a chamada ao modelo; a da extrativa inclui só a busca.
+
+### Fidelidade ao documento
+
+Cada resposta gerada foi comparada com o trecho da fonte (o texto que a versão extrativa devolve).
+
+- As 9 respostas geradas trazem apenas informações presentes no trecho, sem acréscimos.
+- Na verificação automática, P01 e P05 ficaram como "revisar" porque o critério confere palavras: elas usam termos que não aparecem no trecho, como "você", "solicitar" (o trecho diz "solicitação") e "corporativa" (termo da pergunta). Na revisão manual, ambas são fiéis.
+- P08: a resposta começa com "Não" e mantém a condição "sem aprovação prévia da área de Segurança da Informação". Está fiel, mas o "Não" isolado simplifica a regra, que admite o uso com aprovação.
+- As respostas geradas omitem detalhes que a extrativa traz e que a pergunta não pedia, como o prazo de 5 dias úteis para o gestor decidir (P01) e os dias presenciais obrigatórios (P02).
+- P10: nas duas versões o STATUS é `nao_encontrado`, FONTE é `nenhuma` e o modelo não foi chamado (0 tokens de entrada e saída).
+
+### Custo e latência
+
+| Medida | Extrativa | Gerada |
+|---|---|---|
+| Tokens nas 9 perguntas com resposta (entrada / saída) | 0 / 0 | 1624 / 214 |
+| Custo total estimado das 10 perguntas | US$ 0,00 | US$ 0,000500 |
+| Latência média nas 9 perguntas com resposta | cerca de 9 ms | cerca de 1078 ms (mediana 913 ms) |
+
+A pergunta P01 foi a mais lenta (2477 ms), provavelmente por ser a primeira chamada ao modelo.
+
+### Trade-offs
+
+- A versão gerada responde direto ao que foi perguntado, com uma frase curta, mas é mais de 100 vezes mais lenta e tem custo por chamada, embora pequeno (cerca de US$ 0,000056 por pergunta).
+- A versão extrativa é instantânea e gratuita, e por construção não inventa nada, mas devolve o trecho inteiro, com informações extras.
+- A geração pode omitir condições do documento (P02 e P08), por isso FONTE e SCORE continuam vindo da busca e a resposta precisa ser conferida com o trecho.
