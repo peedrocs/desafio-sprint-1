@@ -96,6 +96,26 @@ Trecho do log do envio dos documentos:
 {"evento": "processado", "nome": "raw/FAQ-001_perguntas_frequentes.md", "acao": "chunks", "doc_id": "FAQ-001", "secoes": 6, "destino": "trusted/chunks/status=vigente/FAQ-001.parquet"}
 ```
 
+Registro de cada arquivo no log, no primeiro envio:
+
+| Arquivo em `raw/` | Tamanho (bytes) | Processado em (UTC) | Resultado registrado |
+|---|---|---|---|
+| `metadados.csv` | 1402 | 27/12/2026 15:38:36 | tabela `documentos`, 12 linhas |
+| `FAQ-001_perguntas_frequentes.md` | 893 | 27/12/2026 16:19:46 | FAQ-001, 6 seções |
+| `POL-001_onboarding.md` | 986 | 27/12/2026 16:19:45 | POL-001, 3 seções |
+| `POL-002_ferias.md` | 806 | 27/12/2026 16:19:46 | POL-002, 4 seções |
+| `POL-003_beneficios.md` | 809 | 27/12/2026 16:19:46 | POL-003, 4 seções |
+| `POL-004_home_office_v1_REVOGADA.md` | 607 | 27/12/2026 16:19:47 | POL-004, 3 seções |
+| `POL-005_trabalho_hibrido_v2.md` | 742 | 27/12/2026 16:19:47 | POL-005, 3 seções |
+| `POL-006_reembolso.md` | 763 | 27/12/2026 16:19:47 | POL-006, 4 seções |
+| `POL-007_avaliacao_desempenho.md` | 727 | 27/12/2026 16:19:48 | POL-007, 4 seções |
+| `POL-008_desligamento.md` | 726 | 27/12/2026 16:19:49 | POL-008, 4 seções |
+| `POL-009_seguranca_informacao.md` | 969 | 27/12/2026 16:19:49 | POL-009, 4 seções |
+| `POL-010_treinamento.md` | 617 | 27/12/2026 16:19:50 | POL-010, 3 seções |
+| `POL-011_codigo_conduta.md` | 714 | 27/12/2026 16:19:50 | POL-011, 4 seções |
+
+Os 13 arquivos têm os eventos `arquivo_recebido` e `processado` no log. As seções somam 46.
+
 Resultado em `trusted/` após enviar `metadados.csv` e os 12 documentos para `raw/`:
 
 | Local | Arquivos |
@@ -105,14 +125,21 @@ Resultado em `trusted/` após enviar `metadados.csv` e os 12 documentos para `ra
 | `trusted/chunks/status=revogada/` | 1 (POL-004) |
 | Total | 13 |
 
-Reprocessamento: o arquivo `POL-002_ferias.md` foi enviado uma segunda vez para `raw/`.
+Reprocessamento: o arquivo `FAQ-001_perguntas_frequentes.md` foi enviado uma segunda vez para `raw/`. Os dois processamentos no log:
+
+```
+{"evento": "arquivo_recebido", "bucket": "desafio1-pedro-018687644390", "nome": "raw/FAQ-001_perguntas_frequentes.md", "tamanho_bytes": 893, "ultima_modificacao": "2026-12-27T16:19:41+00:00", "processado_em": "2026-12-27T16:19:46.065029+00:00"}
+{"evento": "processado", "nome": "raw/FAQ-001_perguntas_frequentes.md", "acao": "chunks", "doc_id": "FAQ-001", "secoes": 6, "destino": "trusted/chunks/status=vigente/FAQ-001.parquet"}
+{"evento": "arquivo_recebido", "bucket": "desafio1-pedro-018687644390", "nome": "raw/FAQ-001_perguntas_frequentes.md", "tamanho_bytes": 893, "ultima_modificacao": "2026-12-27T16:23:19+00:00", "processado_em": "2026-12-27T16:23:19.622141+00:00"}
+{"evento": "processado", "nome": "raw/FAQ-001_perguntas_frequentes.md", "acao": "chunks", "doc_id": "FAQ-001", "secoes": 6, "destino": "trusted/chunks/status=vigente/FAQ-001.parquet"}
+```
 
 | Momento | Objetos em `trusted/` |
 |---|---|
 | Antes do reenvio | 13 |
 | Depois do reenvio | 13 |
 
-O reenvio sobrescreveu `trusted/chunks/status=vigente/POL-002.parquet` e não criou arquivo novo, porque o nome de saída é fixo por documento. O resultado não foi duplicado.
+O reenvio sobrescreveu `trusted/chunks/status=vigente/FAQ-001.parquet` e não criou arquivo novo, porque o nome de saída é fixo por documento. A contagem feita depois no Athena (Parte 3) continuou em 46 seções. O resultado não foi duplicado.
 
 ## Parte 2: catálogo e consultas
 
@@ -155,6 +182,21 @@ ORDER BY doc_id;
 
 Resultado: 12 linhas (um registro por documento). Dados varridos: 0,96 KB.
 
+| doc_id | titulo | area_responsavel | versao | status |
+|---|---|---|---|---|
+| FAQ-001 | Perguntas Frequentes de Novos Colaboradores | Pessoas e Cultura | 1.2 | vigente |
+| POL-001 | Política de Onboarding | Pessoas e Cultura | 2.0 | vigente |
+| POL-002 | Política de Férias | Pessoas e Cultura | 3.1 | vigente |
+| POL-003 | Política de Benefícios | Pessoas e Cultura | 4.0 | vigente |
+| POL-004 | Política de Home Office (versão 1) | Pessoas e Cultura | 1.0 | revogada |
+| POL-005 | Política de Trabalho Híbrido (versão 2) | Pessoas e Cultura | 2.0 | vigente |
+| POL-006 | Política de Reembolso de Despesas | Financeiro | 2.2 | vigente |
+| POL-007 | Política de Avaliação de Desempenho | Pessoas e Cultura | 1.3 | vigente |
+| POL-008 | Política de Desligamento | Pessoas e Cultura | 1.1 | vigente |
+| POL-009 | Política de Segurança da Informação | Segurança da Informação | 3.0 | vigente |
+| POL-010 | Política de Treinamento e Desenvolvimento | Pessoas e Cultura | 2.0 | vigente |
+| POL-011 | Código de Conduta e Canal de Denúncias | Compliance | 1.0 | vigente |
+
 Consulta 2, com junção das duas tabelas (`sql/02_join_secoes_por_documento.sql`):
 
 ```sql
@@ -166,6 +208,23 @@ ORDER BY d.doc_id;
 ```
 
 Resultado: 12 linhas (um registro por documento, com a contagem de seções). Dados varridos: 1,60 KB.
+
+| doc_id | titulo | status | secoes |
+|---|---|---|---|
+| FAQ-001 | Perguntas Frequentes de Novos Colaboradores | vigente | 6 |
+| POL-001 | Política de Onboarding | vigente | 3 |
+| POL-002 | Política de Férias | vigente | 4 |
+| POL-003 | Política de Benefícios | vigente | 4 |
+| POL-004 | Política de Home Office (versão 1) | revogada | 3 |
+| POL-005 | Política de Trabalho Híbrido (versão 2) | vigente | 3 |
+| POL-006 | Política de Reembolso de Despesas | vigente | 4 |
+| POL-007 | Política de Avaliação de Desempenho | vigente | 4 |
+| POL-008 | Política de Desligamento | vigente | 4 |
+| POL-009 | Política de Segurança da Informação | vigente | 4 |
+| POL-010 | Política de Treinamento e Desenvolvimento | vigente | 3 |
+| POL-011 | Código de Conduta e Canal de Denúncias | vigente | 4 |
+
+A soma da coluna `secoes` é 46, o total de seções do corpus.
 
 Consulta 3, sem e com filtro de partição (`sql/03_consultas.sql`):
 
@@ -186,6 +245,30 @@ WHERE texto LIKE '%dias%'
 |---|---|---|
 | Sem filtro de partição | 19 | 11,45 KB |
 | Com `status = 'vigente'` | 18 | 10,65 KB |
+
+Linhas devolvidas, em ordem de `doc_id` para facilitar a leitura (a consulta não define ordem). A última coluna informa se a linha também aparece na execução com filtro. Só a linha do POL-004, revogado, não aparece.
+
+| doc_id | secao | texto | Aparece com filtro |
+|---|---|---|---|
+| FAQ-001 | Quando recebo meus acessos? | Em até 2 dias úteis após a admissão. Veja a POL-001. | sim |
+| FAQ-001 | Posso trabalhar remoto todos os dias? | Não. A regra vigente permite até 3 dias remotos por semana. Veja a POL-005. | sim |
+| FAQ-001 | Como peço reembolso? | Envie a nota no portal Financeiro em até 15 dias. Veja a POL-006. | sim |
+| POL-001 | Objetivo | Esta política define as etapas dos primeiros 30 dias de um novo colaborador na Horizonte Tech. | sim |
+| POL-001 | Primeira semana | Todo novo colaborador recebe um buddy. O buddy é um colega da mesma área que acompanha a integração nas primeiras 4 semanas. Os acessos a sistemas são liberados em até 2 dias úteis após a admissão. O pedido de acessos é feito pelo gestor direto no portal de TI. O treinamento de segurança da informação é obrigatório e deve ser concluído na primeira semana. | sim |
+| POL-001 | Primeiro mês | Ao final de 30 dias, o gestor realiza uma conversa de alinhamento com o colaborador. Essa conversa não gera nota. O objetivo é revisar expectativas e o plano de trabalho. O checklist de onboarding fica disponível no portal de Pessoas e Cultura e deve ser concluído até o dia 30. | sim |
+| POL-002 | Direito a férias | O colaborador tem direito a 30 dias de férias após completar 12 meses de trabalho. | sim |
+| POL-002 | Fracionamento | As férias podem ser divididas em até 3 períodos. Um dos períodos deve ter no mínimo 14 dias corridos. Os demais períodos devem ter no mínimo 5 dias corridos cada. | sim |
+| POL-002 | Como solicitar | A solicitação é feita no portal de Pessoas e Cultura com antecedência mínima de 30 dias em relação ao início das férias. O gestor direto aprova ou recusa em até 5 dias úteis. | sim |
+| POL-002 | Venda de dias | O colaborador pode vender até 10 dias de férias. Esse pedido é feito junto com a solicitação de férias. | sim |
+| POL-003 | Vale-transporte | O vale-transporte é oferecido para os dias presenciais. O colaborador informa a rota no portal de Pessoas e Cultura. | sim |
+| POL-004 | Regra de trabalho remoto | O colaborador pode trabalhar de forma remota em até 2 dias por semana. Os dias remotos são combinados com o gestor direto. | não |
+| POL-005 | Regra de trabalho remoto | O colaborador pode trabalhar de forma remota em até 3 dias por semana. Os dias presenciais obrigatórios são terça-feira e quinta-feira. | sim |
+| POL-005 | Auxílio para trabalho remoto | O auxílio para trabalho remoto é de 120 reais por mês. O valor é pago junto com o salário e não depende do número de dias remotos. | sim |
+| POL-005 | Equipamento | A empresa fornece notebook corporativo, monitor externo e cadeira ergonômica. O pedido de equipamento é feito no portal de TI e atendido em até 15 dias úteis. | sim |
+| POL-006 | Prazo para envio | A nota fiscal deve ser enviada no portal Financeiro em até 15 dias corridos após a data da despesa. Notas enviadas fora do prazo não são reembolsadas. | sim |
+| POL-008 | Aviso | O período de aviso é de 30 dias, tanto para pedido de demissão quanto para desligamento pela empresa. | sim |
+| POL-008 | Devolução de equipamentos | O colaborador deve devolver notebook, monitor, cadeira e crachá em até 5 dias úteis após o último dia de trabalho. A devolução é agendada com o time de TI. | sim |
+| POL-009 | Senhas | As senhas devem ter no mínimo 12 caracteres, com letras, números e símbolos. A troca de senha é obrigatória a cada 180 dias. | sim |
 
 ### Justificativa da coluna de partição
 
@@ -254,7 +337,7 @@ Regras mantidas: o POL-004 (revogado) fica fora do ranqueamento, o threshold con
 
 Execução: `python src/assistente/comparar_versoes.py perguntas_gabarito.csv`. Verificação impressa no início da execução: Hit@1 = 9 de 9; P10 = 0.21; menor score com resposta = 0.36; threshold = 0.28.
 
-Preços usados no custo: US$ 0,15 por 1 milhão de tokens de entrada e US$ 1,20 por 1 milhão de tokens de saída (valores de um catálogo de terceiros, a confirmar na página de preços do Bedrock).
+Preços usados no custo: US$ 0,14 por 1 milhão de tokens de entrada e US$ 1,20 por 1 milhão de tokens de saída, os valores cobrados na fatura da AWS (Parte 5). O custo foi recalculado com esses preços a partir dos tokens medidos na execução.
 
 ### Saída das 10 perguntas nas duas versões
 
@@ -482,15 +565,15 @@ STATUS: nao_encontrado
 
 | Pergunta | Doc esperado | STATUS extrativa | STATUS gerada | Fonte | Score | Tokens ent/saída | Latência extrativa (ms) | Latência gerada (ms) | Custo gerada (US$) | Fidelidade (automática) | Fidelidade (revisão manual) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| P01 | POL-002 | encontrado | encontrado | POL-002 | 0.42 | 192/27 | 8 | 2477 | 0.000061 | revisar | fiel |
-| P02 | POL-005 | encontrado | encontrado | POL-005 | 0.54 | 181/17 | 8 | 638 | 0.000048 | sim | fiel |
-| P03 | POL-003 | encontrado | encontrado | POL-003 | 0.54 | 167/22 | 8 | 1014 | 0.000051 | sim | fiel |
-| P04 | POL-006 | encontrado | encontrado | POL-006 | 0.39 | 185/31 | 9 | 858 | 0.000065 | sim | fiel |
-| P05 | POL-009 | encontrado | encontrado | POL-009 | 0.38 | 170/15 | 9 | 660 | 0.000044 | revisar | fiel |
-| P06 | POL-007 | encontrado | encontrado | POL-007 | 0.54 | 159/19 | 8 | 777 | 0.000047 | sim | fiel |
-| P07 | POL-008 | encontrado | encontrado | POL-008 | 0.38 | 183/22 | 6 | 1085 | 0.000054 | sim | fiel |
-| P08 | POL-009 | encontrado | encontrado | POL-009 | 0.49 | 210/37 | 13 | 1281 | 0.000076 | sim | fiel, com ressalva |
-| P09 | POL-010 | encontrado | encontrado | POL-010 | 0.36 | 177/24 | 8 | 913 | 0.000055 | sim | fiel |
+| P01 | POL-002 | encontrado | encontrado | POL-002 | 0.42 | 192/27 | 8 | 2477 | 0.000059 | revisar | fiel |
+| P02 | POL-005 | encontrado | encontrado | POL-005 | 0.54 | 181/17 | 8 | 638 | 0.000046 | sim | fiel |
+| P03 | POL-003 | encontrado | encontrado | POL-003 | 0.54 | 167/22 | 8 | 1014 | 0.000050 | sim | fiel |
+| P04 | POL-006 | encontrado | encontrado | POL-006 | 0.39 | 185/31 | 9 | 858 | 0.000063 | sim | fiel |
+| P05 | POL-009 | encontrado | encontrado | POL-009 | 0.38 | 170/15 | 9 | 660 | 0.000042 | revisar | fiel |
+| P06 | POL-007 | encontrado | encontrado | POL-007 | 0.54 | 159/19 | 8 | 777 | 0.000045 | sim | fiel |
+| P07 | POL-008 | encontrado | encontrado | POL-008 | 0.38 | 183/22 | 6 | 1085 | 0.000052 | sim | fiel |
+| P08 | POL-009 | encontrado | encontrado | POL-009 | 0.49 | 210/37 | 13 | 1281 | 0.000074 | sim | fiel, com ressalva |
+| P09 | POL-010 | encontrado | encontrado | POL-010 | 0.36 | 177/24 | 8 | 913 | 0.000054 | sim | fiel |
 | P10 | nao_encontrado | nao_encontrado | nao_encontrado | nenhuma | 0.21 | 0/0 | 11 | 8 | 0.000000 | n/a | n/a |
 
 A latência da versão gerada inclui a busca mais a chamada ao modelo; a da extrativa inclui só a busca.
@@ -510,13 +593,98 @@ Cada resposta gerada foi comparada com o trecho da fonte (o texto que a versão 
 | Medida | Extrativa | Gerada |
 |---|---|---|
 | Tokens nas 9 perguntas com resposta (entrada / saída) | 0 / 0 | 1624 / 214 |
-| Custo total estimado das 10 perguntas | US$ 0,00 | US$ 0,000500 |
+| Custo total estimado das 10 perguntas | US$ 0,00 | US$ 0,000484 |
 | Latência média nas 9 perguntas com resposta | cerca de 9 ms | cerca de 1078 ms (mediana 913 ms) |
 
 A pergunta P01 foi a mais lenta (2477 ms), provavelmente por ser a primeira chamada ao modelo.
 
 ### Trade-offs
 
-- A versão gerada responde direto ao que foi perguntado, com uma frase curta, mas é mais de 100 vezes mais lenta e tem custo por chamada, embora pequeno (cerca de US$ 0,000056 por pergunta).
+- A versão gerada responde direto ao que foi perguntado, com uma frase curta, mas é mais de 100 vezes mais lenta e tem custo por chamada, embora pequeno (cerca de US$ 0,000054 por pergunta).
 - A versão extrativa é instantânea e gratuita, e por construção não inventa nada, mas devolve o trecho inteiro, com informações extras.
 - A geração pode omitir condições do documento (P02 e P08), por isso FONTE e SCORE continuam vindo da busca e a resposta precisa ser conferida com o trecho.
+
+## Parte 5: custo e operação
+
+### Premissas de uso (mensal, us-east-1, sem descontar o nível gratuito)
+
+- 1 recarga completa do corpus: 13 arquivos em `raw/`, ou seja, 13 execuções do Lambda (512 MB, 4,4 s cobrados, o valor medido na primeira execução).
+- 1 execução do crawler, com 0,1176 DPU-hora, a quantidade medida na execução real.
+- 100 consultas no Athena, cada uma com a cobrança mínima de 10 MB.
+- 1.000 perguntas ao assistente, com 180 tokens de entrada e 24 de saída (média medida na Parte 4). Por segurança, todas chamam o modelo e releem os 13 arquivos do bucket.
+- Armazenamento no S3 e logs no CloudWatch arredondados para cima, para 0,01 GB cada.
+
+### Estimativa mensal
+
+| Serviço | Quantidade | Preço unitário (US$) | Custo mensal (US$) |
+|---|---|---|---|
+| Bedrock (Qwen3 Next 80B A3B) | 180 mil tokens de entrada e 24 mil de saída | 0,14 e 1,20 por milhão | 0,0540 |
+| Glue crawler | 0,1176 DPU-hora | 0,44 por DPU-hora | 0,0517 |
+| S3, leituras | 15.000 GET | 0,0004 por mil | 0,0060 |
+| Athena | 100 consultas de 10 MB | 5,00 por TB | 0,0050 |
+| CloudWatch Logs | 0,01 GB | 0,50 por GB | 0,0050 |
+| S3, gravações | 230 PUT | 0,005 por mil | 0,0012 |
+| Lambda | 28,6 GB-segundo | 0,0000166667 por GB-segundo | 0,0005 |
+| S3, armazenamento | 0,01 GB | 0,023 por GB | 0,0002 |
+| Total calculado | | | cerca de 0,12 |
+
+Valor no AWS Pricing Calculator: US$ 0,16 por mês (US$ 1,92 em 12 meses), em estimativa criada em 30/12/2026. Link da estimativa: https://calculator.aws/#/estimate?id=3d5ed8fa3a2fbe69bbb416168429fdd7996070f4
+
+| Serviço na calculadora | Entrada informada | Custo mensal (US$) |
+|---|---|---|
+| Bedrock (Qwen3 Coder 30B A3B, como aproximação) | 1 chamada por minuto, 1 hora por dia, 180 tokens de entrada e 24 de saída | 0,07 |
+| Glue crawler | 1 crawler, 10 minutos | 0,07 |
+| S3 | 0,01 GB, 230 PUT e 15.000 GET | 0,01 |
+| CloudWatch Logs | 0,01 GB | 0,01 |
+| Athena | 100 consultas de 10 MB | 0,00 |
+| Lambda | 13 execuções | 0,00 |
+| Total | | 0,16 |
+
+A calculadora ficou US$ 0,04 acima do total calculado por dois motivos:
+
+- Bedrock: o Qwen3 Next 80B A3B, usado pelo assistente, não estava na lista da calculadora. Foi usado o Qwen3 Coder 30B A3B, com preço próximo (US$ 0,15 e US$ 0,60 por milhão de tokens). Os campos de uso não aceitaram decimais, então o menor volume possível foi de cerca de 1.800 perguntas por mês, e não 1.000.
+- Glue: a calculadora aplica o mínimo de 10 minutos por execução (0,17 hora x US$ 0,44). Na fatura, a execução real foi cobrada por 0,118 DPU-hora.
+
+Gasto real em dezembro de 2026, consultado no console (Billing) em 30/12/2026: US$ 0,49, valor ainda estimado pela AWS. Limite do programa: US$ 5,00.
+
+| Serviço na fatura | Quantidade | Valor (US$) |
+|---|---|---|
+| AWS Config | 145 itens de configuração registrados | 0,44 |
+| Glue crawler | 0,118 DPU-hora | 0,05 |
+| Bedrock | 1.638 tokens de entrada e 216 de saída | 0,00 |
+| Demais serviços (S3, Lambda, Athena, CloudWatch e outros) | uso abaixo de um centavo ou no nível gratuito | 0,00 |
+
+O AWS Config registra mudanças de configuração na conta e não é um componente deste pipeline. Por isso, ele aparece no gasto real, mas não na estimativa. Os componentes do desafio somaram US$ 0,05, quase tudo do crawler.
+
+Na estimativa, o Bedrock e o crawler respondem juntos por cerca de 85% do custo. O crawler é cobrado a cada execução, por isso roda sob demanda, só quando a estrutura dos dados muda. O custo do Bedrock cresce com o número de perguntas: 10.000 por mês custariam cerca de US$ 0,54.
+
+Os preços vêm da lista pública da AWS, e os do Bedrock e do crawler foram confirmados na fatura. São os mesmos preços do Bedrock usados na Parte 4.
+
+### Localização dos logs
+
+| Componente | Onde ficam os registros |
+|---|---|
+| Lambda | CloudWatch Logs, grupo `/aws/lambda/desafio1-ingestao` |
+| Glue crawler | CloudWatch Logs, grupo `/aws-glue/crawlers`, stream `desafio1-crawler` |
+| Athena | Histórico de consultas no console do Athena, por 45 dias. Os resultados ficavam em `athena-results/` |
+| Bedrock | Chamadas no histórico de eventos do CloudTrail e métricas no CloudWatch (`AWS/Bedrock`). O log do conteúdo das chamadas é opcional e não foi ativado |
+| S3 | Operações de bucket no CloudTrail. O recebimento de cada arquivo é registrado pelo Lambda |
+| Assistente | Roda localmente: a saída aparece no terminal e é gravada em `saidas_parte4.md` |
+
+### Recursos removidos
+
+Remoção feita em 30/12/2026 e conferida no mesmo dia, às 18h57 (UTC), pelo CloudShell.
+
+| Recurso | Motivo | Conferência |
+|---|---|---|
+| Crawler `desafio1-crawler` | As tabelas já estão no catálogo e não dependem dele | `aws glue get-crawler` devolveu `EntityNotFoundException`: `Crawler entry with name desafio1-crawler does not exist` |
+| Objetos em `athena-results/` | Resultados temporários, já registrados neste arquivo | `aws s3 rm --recursive`, repetido na conferência, não encontrou nenhum objeto para remover |
+
+### Recursos mantidos até a devolutiva
+
+| Recurso | Motivo |
+|---|---|
+| Bucket com `raw/`, `trusted/` e `refined/` | Fonte do assistente e das tabelas, com menos de 1 MB |
+| Lambda `desafio1-ingestao`, evento do S3 e role | Só geram custo quando um arquivo chega |
+| Banco `desafio1_db` e suas tabelas | Permitem repetir as consultas |
+| Grupos de log `/aws/lambda/desafio1-ingestao` e `/aws-glue/crawlers` | Evidência da ingestão e do crawler, com retenção de 30 dias |
